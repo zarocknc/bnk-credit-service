@@ -1,0 +1,36 @@
+# =====================================================================
+# bnk-credit-service — configuración local mínima
+# =====================================================================
+# La configuración real (Mongo URI, perfiles) se obtiene del Config Server
+# en http://localhost:8888 (archivo bnk-credit-service.yml del bnk-config-repo).
+# =====================================================================
+
+spring:
+  application:
+    name: bnk-credit-service
+  config:
+    import: "optional:configserver:http://localhost:8888"
+  cloud:
+    config:
+      fail-fast: false
+      profile: dev
+  # -------------------------------------------------------------------
+  # Fallback de conexión a Mongo (descomentar solo si el Config Server
+  # no está disponible en desarrollo local):
+  # data:
+  #   mongodb:
+  #     uri: mongodb://bnk:bnkpass@localhost:27017/db_credit?authSource=admin
+  # -------------------------------------------------------------------
+
+server:
+  port: 8083
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+logging:
+  level:
+    com.bnk: DEBUG
