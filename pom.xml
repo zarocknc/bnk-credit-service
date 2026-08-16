@@ -92,6 +92,12 @@
             <version>${springdoc.version}</version>
         </dependency>
 
+        <!-- Kafka (Parte III): publicación de eventos de dominio. Versión gestionada por el BOM de Spring Boot. -->
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+        </dependency>
+
         <!-- ===== Test ===== -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

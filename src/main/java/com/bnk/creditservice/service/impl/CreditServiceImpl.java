@@ -3,6 +3,7 @@ package com.bnk.creditservice.service.impl;
 import com.bnk.creditservice.dto.CreditCreateRequestDto;
 import com.bnk.creditservice.dto.UpdateBalanceDto;
 import com.bnk.creditservice.exception.BusinessException;
+import com.bnk.creditservice.messaging.CreditEventPublisher;
 import com.bnk.creditservice.model.Credit;
 import com.bnk.creditservice.model.CreditState;
 import com.bnk.creditservice.model.CreditType;
@@ -12,6 +13,9 @@ import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -53,28 +57,41 @@ import org.springframework.stereotype.Service;
 public class CreditServiceImpl implements CreditService {
 
     private final CreditRepository repository;
+    private final CreditEventPublisher publisher;
 
     /**
      * {@inheritDoc}
      *
      * <p>TODO (Parte II): reemplazar {@code clientType} del DTO por la llamada real a
      * {@code GET /clients/{clientId}} vía WebClient para obtener el tipo del cliente.</p>
+     *
+     * <p><b>Regla Parte III:</b> un cliente con crédito {@code OVERDUE} no puede adquirir
+     * nuevos productos; se rechaza con 400 antes de persistir.</p>
      */
     @Override
     public Single<Credit> create(CreditCreateRequestDto dto) {
-        if (dto.getClientType() == CreditType.PERSONAL) {
-            return Single.fromPublisher(
-                    repository.countByClientIdAndType(dto.getClientId(), CreditType.PERSONAL))
-                .flatMap(count -> {
-                    if (count >= 1) {
-                        return Single.error(
-                            new BusinessException("Personal client: only 1 credit"));
-                    }
-                    return persist(dto);
-                });
-        }
-        // Cliente EMPRESARIAL: múltiples créditos permitidos en la Parte I.
-        return persist(dto);
+        return Single.fromPublisher(
+                repository.existsByClientIdAndState(dto.getClientId(), CreditState.OVERDUE))
+            .flatMap(hasOverdue -> {
+                if (hasOverdue) {
+                    return Single.error(new BusinessException(
+                        "Client has an overdue credit and cannot acquire new products"));
+                }
+                if (dto.getClientType() == CreditType.PERSONAL) {
+                    return Single.fromPublisher(
+                            repository.countByClientIdAndType(dto.getClientId(),
+                                CreditType.PERSONAL))
+                        .flatMap(count -> {
+                            if (count >= 1) {
+                                return Single.error(
+                                    new BusinessException("Personal client: only 1 credit"));
+                            }
+                            return persist(dto);
+                        });
+                }
+                // Cliente EMPRESARIAL: múltiples créditos permitidos en la Parte I.
+                return persist(dto);
+            });
     }
 
     /**
@@ -172,5 +189,25 @@ public class CreditServiceImpl implements CreditService {
             }
             return Single.fromPublisher(repository.save(existing));
         });
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Busca créditos {@code ACTIVE} con {@code dueDate < hoy}, filtra los que tienen
+     * {@code remaining > 0}, los marca como {@code OVERDUE}, los persiste y publica el evento
+     * {@code bnk.credit.overdue} por cada uno.</p>
+     */
+    @Override
+    public Single<List<Credit>> markOverdue() {
+        return Flowable.fromPublisher(
+                repository.findByStateAndDueDateBefore(CreditState.ACTIVE, LocalDate.now()))
+            .filter(credit -> credit.getRemaining().compareTo(BigDecimal.ZERO) > 0)
+            .flatMapSingle(credit -> {
+                credit.setState(CreditState.OVERDUE);
+                return Single.fromPublisher(repository.save(credit))
+                    .doOnSuccess(saved -> publisher.publishOverdue(saved));
+            })
+            .collectInto(new ArrayList<Credit>(), List::add);
     }
 }

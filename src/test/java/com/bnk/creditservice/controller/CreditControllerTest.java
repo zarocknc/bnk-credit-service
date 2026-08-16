@@ -17,6 +17,7 @@ import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.NoSuchElementException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -238,6 +239,45 @@ class CreditControllerTest {
 
         webTestClient.post().uri("/credits")
             .bodyValue(invalid)
+            .exchange()
+            .expectStatus().isBadRequest();
+    }
+
+    @Test
+    void checkOverdueShouldReturn200WithMarkedCredits() {
+        Credit overdue = sampleCredit();
+        overdue.setState(CreditState.OVERDUE);
+        overdue.setRemaining(new BigDecimal("500"));
+        given(service.markOverdue())
+            .willReturn(Single.just(List.of(overdue)));
+
+        webTestClient.post().uri("/credits/check-overdue")
+            .exchange()
+            .expectStatus().isOk()
+            .expectBodyList(Credit.class)
+            .hasSize(1);
+    }
+
+    @Test
+    void checkOverdueShouldReturn200WithEmptyList() {
+        given(service.markOverdue())
+            .willReturn(Single.just(List.of()));
+
+        webTestClient.post().uri("/credits/check-overdue")
+            .exchange()
+            .expectStatus().isOk()
+            .expectBodyList(Credit.class)
+            .hasSize(0);
+    }
+
+    @Test
+    void createShouldReturn400WhenClientHasOverdueCredit() {
+        given(service.create(any(CreditCreateRequestDto.class)))
+            .willReturn(Single.error(new BusinessException(
+                "Client has an overdue credit and cannot acquire new products")));
+
+        webTestClient.post().uri("/credits")
+            .bodyValue(validCreateDto())
             .exchange()
             .expectStatus().isBadRequest();
     }

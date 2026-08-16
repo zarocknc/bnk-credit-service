@@ -6,6 +6,7 @@ import com.bnk.creditservice.model.Credit;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
+import java.util.List;
 
 /**
  * Contrato del servicio de créditos (capa de negocio en RxJava 3).
@@ -75,4 +76,15 @@ public interface CreditService {
      * @return {@code Single} con el crédito actualizado (o {@code PAID} si llega a cero)
      */
     Single<Credit> updateBalance(String id, UpdateBalanceDto dto);
+
+    /**
+     * Detecta y marca los créditos vencidos (Parte III).
+     *
+     * <p>Busca los créditos {@code ACTIVE} con {@code dueDate < hoy} y
+     * {@code remaining > 0}, los marca como {@code OVERDUE}, los persiste y publica el
+     * evento {@code bnk.credit.overdue}.</p>
+     *
+     * @return {@code Single} con la lista de créditos marcados como vencidos
+     */
+    Single<List<Credit>> markOverdue();
 }

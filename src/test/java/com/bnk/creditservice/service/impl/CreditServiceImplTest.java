@@ -10,12 +10,14 @@ import static org.mockito.Mockito.verify;
 import com.bnk.creditservice.dto.CreditCreateRequestDto;
 import com.bnk.creditservice.dto.UpdateBalanceDto;
 import com.bnk.creditservice.exception.BusinessException;
+import com.bnk.creditservice.messaging.CreditEventPublisher;
 import com.bnk.creditservice.model.Credit;
 import com.bnk.creditservice.model.CreditState;
 import com.bnk.creditservice.model.CreditType;
 import com.bnk.creditservice.repository.CreditRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.NoSuchElementException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -41,8 +43,17 @@ class CreditServiceImplTest {
     @Mock
     private CreditRepository repository;
 
+    @Mock
+    private CreditEventPublisher publisher;
+
     @InjectMocks
     private CreditServiceImpl service;
+
+    /** stub que indica que el cliente no tiene créditos OVERDUE (común a la mayoría de tests). */
+    private void givenNoOverdueCredits(String clientId) {
+        given(repository.existsByClientIdAndState(clientId, CreditState.OVERDUE))
+            .willReturn(Mono.just(false));
+    }
 
     private Credit sampleCredit() {
         return Credit.builder()
@@ -68,6 +79,7 @@ class CreditServiceImplTest {
 
     @Test
     void createShouldSavePersonalCreditWhenNoneExists() {
+        givenNoOverdueCredits("cl1");
         given(repository.countByClientIdAndType("cl1", CreditType.PERSONAL))
             .willReturn(Mono.just(0L));
         given(repository.save(any(Credit.class)))
@@ -84,6 +96,7 @@ class CreditServiceImplTest {
 
     @Test
     void createShouldRejectPersonalCreditWhenOneExists() {
+        givenNoOverdueCredits("cl1");
         given(repository.countByClientIdAndType("cl1", CreditType.PERSONAL))
             .willReturn(Mono.just(1L));
 
@@ -102,6 +115,7 @@ class CreditServiceImplTest {
         CreditCreateRequestDto dto = personalDto();
         dto.setClientType(CreditType.EMPRESARIAL);
         dto.setType(CreditType.EMPRESARIAL);
+        givenNoOverdueCredits("cl1");
         given(repository.save(any(Credit.class)))
             .willAnswer(inv -> Mono.just(inv.getArgument(0)));
 
@@ -280,5 +294,85 @@ class CreditServiceImplTest {
             .verifyComplete();
 
         verify(repository).deleteById("cr1");
+    }
+
+    // -------------------------------------------------------------------
+    // Tests Parte III: bloqueo por OVERDUE + markOverdue
+    // -------------------------------------------------------------------
+
+    @Test
+    void createShouldRejectWhenClientHasOverdueCredit() {
+        given(repository.existsByClientIdAndState("cl1", CreditState.OVERDUE))
+            .willReturn(Mono.just(true));
+
+        StepVerifier.create(service.create(personalDto()).toFlowable())
+            .expectErrorSatisfies(err -> {
+                assertThat(err).isInstanceOf(BusinessException.class);
+                assertThat(err.getMessage())
+                    .isEqualTo("Client has an overdue credit and cannot acquire new products");
+            })
+            .verify();
+
+        verify(repository, never()).save(any(Credit.class));
+    }
+
+    @Test
+    void markOverdueShouldMarkCreditsWithPastDueDateAndPositiveRemaining() {
+        Credit overdue = Credit.builder()
+            .id("cr1")
+            .clientId("cl1")
+            .type(CreditType.PERSONAL)
+            .amount(new BigDecimal("1000"))
+            .remaining(new BigDecimal("500"))
+            .dueDate(LocalDate.now().minusDays(5))
+            .state(CreditState.ACTIVE)
+            .build();
+
+        given(repository.findByStateAndDueDateBefore(CreditState.ACTIVE, LocalDate.now()))
+            .willReturn(Flux.just(overdue));
+        given(repository.save(any(Credit.class)))
+            .willAnswer(inv -> Mono.just(inv.getArgument(0)));
+
+        StepVerifier.create(service.markOverdue().toFlowable())
+            .expectNextMatches(list -> list.size() == 1
+                && list.get(0).getState() == CreditState.OVERDUE)
+            .verifyComplete();
+
+        verify(publisher).publishOverdue(any(Credit.class));
+    }
+
+    @Test
+    void markOverdueShouldNotMarkCreditWhenRemainingIsZero() {
+        Credit paid = Credit.builder()
+            .id("cr1")
+            .clientId("cl1")
+            .type(CreditType.PERSONAL)
+            .amount(new BigDecimal("1000"))
+            .remaining(BigDecimal.ZERO)
+            .dueDate(LocalDate.now().minusDays(5))
+            .state(CreditState.ACTIVE)
+            .build();
+
+        given(repository.findByStateAndDueDateBefore(CreditState.ACTIVE, LocalDate.now()))
+            .willReturn(Flux.just(paid));
+
+        StepVerifier.create(service.markOverdue().toFlowable())
+            .expectNextMatches(List::isEmpty)
+            .verifyComplete();
+
+        verify(publisher, never()).publishOverdue(any(Credit.class));
+        verify(repository, never()).save(any(Credit.class));
+    }
+
+    @Test
+    void markOverdueShouldReturnEmptyListWhenNoCreditsFound() {
+        given(repository.findByStateAndDueDateBefore(CreditState.ACTIVE, LocalDate.now()))
+            .willReturn(Flux.empty());
+
+        StepVerifier.create(service.markOverdue().toFlowable())
+            .expectNextMatches(List::isEmpty)
+            .verifyComplete();
+
+        verify(publisher, never()).publishOverdue(any(Credit.class));
     }
 }

@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -128,5 +129,21 @@ public class CreditController {
     public Mono<Credit> updateBalance(@PathVariable String id,
         @Valid @RequestBody UpdateBalanceDto dto) {
         return Mono.from(service.updateBalance(id, dto).toFlowable());
+    }
+
+    /**
+     * Disparo manual del job de detección de créditos vencidos (Parte III).
+     *
+     * <p>Busca créditos {@code ACTIVE} con {@code dueDate < hoy} y {@code remaining > 0},
+     * los marca como {@code OVERDUE} y publica el evento {@code bnk.credit.overdue}.
+     * Devuelve 200 con la lista de créditos marcados.</p>
+     *
+     * @return {@code 200 OK} con la lista de créditos marcados como vencidos
+     */
+    @PostMapping("/check-overdue")
+    @Operation(summary = "Detectar créditos vencidos",
+        description = "Ejecuta manualmente el job de vencidos; devuelve los créditos marcados")
+    public Mono<List<Credit>> checkOverdue() {
+        return Mono.from(service.markOverdue().toFlowable());
     }
 }
