@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 
 import com.bnk.creditservice.dto.CreditCreateRequestDto;
+import com.bnk.creditservice.dto.CreditDto;
 import com.bnk.creditservice.dto.UpdateBalanceDto;
 import com.bnk.creditservice.exception.BusinessException;
 import com.bnk.creditservice.model.Credit;
@@ -114,6 +115,17 @@ class CreditControllerTest {
     }
 
     @Test
+    void findAllShouldReturn200WhenClientIdBlank() {
+        given(service.findAll()).willReturn(Flowable.just(sampleCredit()));
+
+        webTestClient.get().uri("/credits?clientId=")
+            .exchange()
+            .expectStatus().isOk()
+            .expectBodyList(Credit.class)
+            .hasSize(1);
+    }
+
+    @Test
     void findByIdShouldReturn200() {
         given(service.findById("cr1")).willReturn(Single.just(sampleCredit()));
 
@@ -156,5 +168,77 @@ class CreditControllerTest {
         webTestClient.delete().uri("/credits/cr1")
             .exchange()
             .expectStatus().isNoContent();
+    }
+
+    @Test
+    void updateShouldReturn200() {
+        Credit updated = sampleCredit();
+        updated.setType(CreditType.EMPRESARIAL);
+        given(service.update(eq("cr1"), any(Credit.class)))
+            .willReturn(Single.just(updated));
+
+        webTestClient.put().uri("/credits/cr1")
+            .bodyValue(CreditDto.builder()
+                .type(CreditType.EMPRESARIAL)
+                .amount(new BigDecimal("1000"))
+                .dueDate(LocalDate.now().plusDays(30))
+                .build())
+            .exchange()
+            .expectStatus().isOk()
+            .expectBody()
+            .jsonPath("$.type").isEqualTo("EMPRESARIAL");
+    }
+
+    @Test
+    void updateShouldReturn404WhenMissing() {
+        given(service.update(eq("missing"), any(Credit.class)))
+            .willReturn(Single.error(new NoSuchElementException("missing")));
+
+        webTestClient.put().uri("/credits/missing")
+            .bodyValue(CreditDto.builder()
+                .type(CreditType.EMPRESARIAL)
+                .amount(new BigDecimal("1000"))
+                .dueDate(LocalDate.now().plusDays(30))
+                .build())
+            .exchange()
+            .expectStatus().isNotFound();
+    }
+
+    @Test
+    void updateBalanceShouldReturn404WhenMissing() {
+        given(service.updateBalance(eq("missing"), any(UpdateBalanceDto.class)))
+            .willReturn(Single.error(new NoSuchElementException("missing")));
+
+        webTestClient.put().uri("/credits/missing/balance")
+            .bodyValue(UpdateBalanceDto.builder().amount(new BigDecimal("100")).build())
+            .exchange()
+            .expectStatus().isNotFound();
+    }
+
+    @Test
+    void updateBalanceShouldReturn400OnOverPayment() {
+        given(service.updateBalance(eq("cr1"), any(UpdateBalanceDto.class)))
+            .willReturn(Single.error(new BusinessException("Payment exceeds remaining balance")));
+
+        webTestClient.put().uri("/credits/cr1/balance")
+            .bodyValue(UpdateBalanceDto.builder().amount(new BigDecimal("1500")).build())
+            .exchange()
+            .expectStatus().isBadRequest();
+    }
+
+    @Test
+    void createShouldReturn400OnInvalidBody() {
+        // Sin clientId -> @NotBlank falla y no se invoca al servicio.
+        CreditCreateRequestDto invalid = CreditCreateRequestDto.builder()
+            .clientType(CreditType.PERSONAL)
+            .type(CreditType.PERSONAL)
+            .amount(new BigDecimal("1000"))
+            .dueDate(LocalDate.now().plusDays(30))
+            .build();
+
+        webTestClient.post().uri("/credits")
+            .bodyValue(invalid)
+            .exchange()
+            .expectStatus().isBadRequest();
     }
 }

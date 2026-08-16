@@ -16,6 +16,7 @@ import com.bnk.creditservice.model.CreditType;
 import com.bnk.creditservice.repository.CreditRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.NoSuchElementException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -196,5 +197,88 @@ class CreditServiceImplTest {
             .verify();
 
         verify(repository, never()).save(any(Credit.class));
+    }
+
+    @Test
+    void updateBalanceShouldErrorWhenCreditMissing() {
+        given(repository.findById("missing")).willReturn(Mono.empty());
+
+        UpdateBalanceDto dto = UpdateBalanceDto.builder().amount(new BigDecimal("100")).build();
+
+        StepVerifier.create(service.updateBalance("missing", dto).toFlowable())
+            .expectError(NoSuchElementException.class)
+            .verify();
+
+        verify(repository, never()).save(any(Credit.class));
+    }
+
+    @Test
+    void findByIdShouldErrorWhenMissing() {
+        given(repository.findById("missing")).willReturn(Mono.empty());
+
+        StepVerifier.create(service.findById("missing").toFlowable())
+            .expectError(NoSuchElementException.class)
+            .verify();
+    }
+
+    @Test
+    void findByClientIdShouldReturnClientCredits() {
+        given(repository.findByClientId("cl1")).willReturn(Flux.just(sampleCredit()));
+
+        StepVerifier.create(service.findByClientId("cl1"))
+            .expectNextMatches(c -> "cl1".equals(c.getClientId()))
+            .verifyComplete();
+    }
+
+    @Test
+    void findAllShouldReturnEmptyWhenNoCredits() {
+        given(repository.findAll()).willReturn(Flux.empty());
+
+        StepVerifier.create(service.findAll()).verifyComplete();
+    }
+
+    @Test
+    void updateShouldModifyMutableFieldsAndKeepRemainingAndState() {
+        Credit existing = sampleCredit();
+        given(repository.findById("cr1")).willReturn(Mono.just(existing));
+        given(repository.save(any(Credit.class)))
+            .willAnswer(inv -> Mono.just(inv.getArgument(0)));
+
+        Credit changes = Credit.builder()
+            .type(CreditType.EMPRESARIAL)
+            .amount(new BigDecimal("2000"))
+            .dueDate(LocalDate.now().plusDays(60))
+            .build();
+
+        StepVerifier.create(service.update("cr1", changes).toFlowable())
+            .expectNextMatches(c -> c.getType() == CreditType.EMPRESARIAL
+                && c.getAmount().compareTo(new BigDecimal("2000")) == 0
+                && c.getDueDate().isAfter(LocalDate.now().plusDays(30))
+                && c.getRemaining().compareTo(new BigDecimal("1000")) == 0
+                && c.getState() == CreditState.ACTIVE)
+            .verifyComplete();
+
+        verify(repository).save(existing);
+    }
+
+    @Test
+    void updateShouldErrorWhenCreditMissing() {
+        given(repository.findById("missing")).willReturn(Mono.empty());
+
+        StepVerifier.create(service.update("missing", Credit.builder().build()).toFlowable())
+            .expectError(NoSuchElementException.class)
+            .verify();
+
+        verify(repository, never()).save(any(Credit.class));
+    }
+
+    @Test
+    void deleteShouldCompleteAndDeleteById() {
+        given(repository.deleteById("cr1")).willReturn(Mono.empty());
+
+        StepVerifier.create(service.delete("cr1").toMaybe().toFlowable())
+            .verifyComplete();
+
+        verify(repository).deleteById("cr1");
     }
 }
