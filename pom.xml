@@ -66,6 +66,12 @@
             <artifactId>spring-cloud-starter-config</artifactId>
         </dependency>
 
+        <!-- Registro en Eureka (service discovery, Parte II). Versión gestionada por el BOM de Spring Cloud. -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
+        </dependency>
+
         <!-- RxJava 3 (lógica de negocio en services). Versión gestionada por el BOM de Spring Boot. -->
         <dependency>
             <groupId>io.reactivex.rxjava3</groupId>

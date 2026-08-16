@@ -2,6 +2,7 @@ package com.bnk.creditservice;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.cloud.client.discovery.EnableDiscoveryClient;
 
 /**
  * Punto de entrada del microservicio <b>bnk-credit-service</b>.
@@ -19,8 +20,12 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  *
  * <p>Corre en el puerto {@code 8083} (ver {@code application.yml}).</p>
  *
+ * <p>Desde la Parte II se registra en Eureka para service discovery
+ * (configuración en el {@code bnk-config-repo}).</p>
+ *
  * @author BNK service-builder
  */
+@EnableDiscoveryClient
 @SpringBootApplication
 public class CreditServiceApplication {
 
